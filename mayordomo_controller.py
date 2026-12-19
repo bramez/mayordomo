@@ -1,8 +1,7 @@
 import logging
-import os
 from datetime import date
 
-from flask import Flask, jsonify, make_response, request, send_from_directory
+from flask import Flask, jsonify, make_response, request
 
 from allow_decorator import crossdomain
 from devices import ACS, CALDERA, JORDI, NURI, PAPA
@@ -65,11 +64,6 @@ def get_history():
     except ValueError as e:
         return make_response(str(e), 400)
     return jsonify(data)
-
-
-@app.route("/servicio", methods=["GET"])
-def servicio_page():
-    return send_from_directory(os.path.join(app.root_path, "static"), "servicio_tecnico.html")
 
 
 @app.route("/servicio/estado", methods=["GET"])

@@ -1,4 +1,4 @@
-const API_BASE = import.meta.env.VITE_API_URL || 'http://mayordomo.bramez.com:8080'
+const API_BASE = import.meta.env.VITE_API_URL || '/api'
 
 export async function getDevices() {
   const response = await fetch(`${API_BASE}/devices`)
