@@ -1,3 +1,13 @@
+# Base de datos del historial (datos de producción, no código)
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# Ficheros de metadatos de macOS
+._*
+.DS_Store
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]

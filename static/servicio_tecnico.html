@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mayordomo - Servicio técnico</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #ffffff; --text: #1d2330; --muted: #6b7280;
+    --on: #16a34a; --off: #9ca3af; --warn: #d97706; --accent: #2563eb;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0f1218; --card: #1a1f2b; --text: #e5e7eb; --muted: #9ca3af;
+      --on: #22c55e; --off: #4b5563; --warn: #f59e0b; --accent: #60a5fa;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0f1218; --card: #1a1f2b; --text: #e5e7eb; --muted: #9ca3af;
+    --on: #22c55e; --off: #4b5563; --warn: #f59e0b; --accent: #60a5fa;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 16px; background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  h1 { font-size: 1.3rem; margin: 0 0 12px; }
+  .card {
+    background: var(--card); border-radius: 12px; padding: 16px;
+    margin-bottom: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08);
+  }
+  .temp { text-align: center; }
+  .temp .valor { font-size: 3.2rem; font-weight: 700; }
+  .temp .label, .muted { color: var(--muted); font-size: .9rem; }
+  .warn { color: var(--warn); font-weight: 600; }
+  .modo { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .modo p { margin: 0; }
+  .switch { position: relative; width: 58px; height: 32px; flex-shrink: 0; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute; inset: 0; background: var(--off);
+    border-radius: 32px; transition: .2s; cursor: pointer;
+  }
+  .slider::before {
+    content: ""; position: absolute; height: 26px; width: 26px; left: 3px; top: 3px;
+    background: #fff; border-radius: 50%; transition: .2s;
+  }
+  input:checked + .slider { background: var(--accent); }
+  input:checked + .slider::before { transform: translateX(26px); }
+  input:disabled + .slider { opacity: .5; cursor: not-allowed; }
+  .rele {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 0; border-bottom: 1px solid var(--off);
+  }
+  .rele:last-child { border-bottom: none; }
+  .rele .nombre { font-weight: 600; font-size: 1.05rem; }
+  .estado { font-size: .85rem; margin-top: 2px; }
+  .estado.on { color: var(--on); }
+  .estado.off { color: var(--muted); }
+  .rele input:disabled + .slider { opacity: .4; }
+  #error { color: #dc2626; display: none; margin-bottom: 12px; font-weight: 600; }
+</style>
+</head>
+<body>
+  <h1>Servicio técnico · Mayordomo</h1>
+  <div id="error"></div>
+
+  <div class="card temp">
+    <div class="label">Temperatura sensor ACS</div>
+    <div class="valor" id="temp">--.- °C</div>
+    <div class="label" id="ultima">Sin datos</div>
+  </div>
+
+  <div class="card">
+    <div class="modo">
+      <p>
+        <strong>Modo manual</strong><br>
+        <span class="muted" id="modo-desc">Desactivado: el controlador funciona automáticamente.</span>
+      </p>
+      <label class="switch">
+        <input type="checkbox" id="manual">
+        <span class="slider"></span>
+      </label>
+    </div>
+  </div>
+
+  <div class="card" id="reles">
+    <div class="muted" style="margin-bottom:8px">Relés (solo editables en modo manual)</div>
+    <!-- Filas generadas por JS -->
+  </div>
+
+<script>
+  const RELES = [
+    { id: "caldera", nombre: "CALDERA" },
+    { id: "acs",     nombre: "ACS" },
+    { id: "jordi",   nombre: "JORDI" },
+    { id: "nuri",    nombre: "NURI" },
+    { id: "papa",    nombre: "PAPA" },
+  ];
+  const INTERVALO_MS = 3000;
+  let manualActivo = false;
+  let enviando = false;
+
+  const $ = (id) => document.getElementById(id);
+
+  function mostrarError(msg) {
+    const el = $("error");
+    el.textContent = msg || "";
+    el.style.display = msg ? "block" : "none";
+  }
+
+  function pintarRelés(devices) {
+    const cont = $("reles");
+    const cabecera = cont.firstElementChild.outerHTML;
+    cont.innerHTML = cabecera + RELES.map((r) => {
+      const d = devices[r.id] || {};
+      const encendido = !!d.rele_status;
+      const deseado = !!d.soft_status;
+      return `
+        <div class="rele">
+          <div>
+            <div class="nombre">${r.nombre}</div>
+            <div class="estado ${encendido ? "on" : "off"}">
+              ${encendido ? "ENCENDIDO" : "APAGADO"}${deseado !== encendido ? " (pendiente)" : ""}
+            </div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" data-rele="${r.id}" ${deseado ? "checked" : ""} ${manualActivo ? "" : "disabled"}>
+            <span class="slider"></span>
+          </label>
+        </div>`;
+    }).join("");
+  }
+
+  function pintarModo(activo) {
+    manualActivo = activo;
+    $("manual").checked = activo;
+    $("modo-desc").textContent = activo
+      ? "ACTIVO: los relés responden solo a este panel. Sin lógica automática."
+      : "Desactivado: el controlador funciona automáticamente.";
+    $("modo-desc").className = activo ? "warn" : "muted";
+  }
+
+  async function cargarEstado() {
+    try {
+      const r = await fetch("/servicio/estado", { cache: "no-store" });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const data = await r.json();
+      if (!enviando) {
+        pintarModo(data.manual_mode);
+        pintarRelés(data.devices);
+      }
+      if (data.temperature === null || data.temperature === undefined) {
+        $("temp").textContent = "--.- °C";
+        $("ultima").textContent = "Sensor sin lectura válida";
+        $("ultima").className = "warn";
+      } else {
+        $("temp").textContent = data.temperature.toFixed(1) + " °C";
+        $("ultima").textContent = "Actualizado " + new Date().toLocaleTimeString("es-ES");
+        $("ultima").className = "label";
+      }
+      mostrarError("");
+    } catch (e) {
+      mostrarError("No se puede conectar con el controlador: " + e.message);
+    }
+  }
+
+  async function enviar(url, metodo, cuerpo) {
+    enviando = true;
+    try {
+      const r = await fetch(url, {
+        method: metodo,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(cuerpo),
+      });
+      if (!r.ok) throw new Error(await r.text());
+    } catch (e) {
+      mostrarError("Error al enviar la orden: " + e.message);
+      return false;
+    } finally {
+      enviando = false;
+    }
+    return true;
+  }
+
+  $("manual").addEventListener("change", async (ev) => {
+    const activar = ev.target.checked;
+    if (await enviar("/servicio/manual", "PUT", { enabled: activar })) {
+      await cargarEstado();
+    } else {
+      ev.target.checked = !activar;
+    }
+  });
+
+  $("reles").addEventListener("change", async (ev) => {
+    const input = ev.target;
+    if (!input.dataset.rele) return;
+    const encender = input.checked;
+    if (!manualActivo) { input.checked = !encender; return; }
+    const ok = await enviar(`/devices/${input.dataset.rele}/rele`, "PUT", { soft_status: encender });
+    if (!ok) input.checked = !encender;
+    await cargarEstado();
+  });
+
+  cargarEstado();
+  setInterval(cargarEstado, INTERVALO_MS);
+</script>
+</body>
+</html>
