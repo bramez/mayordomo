@@ -27,7 +27,9 @@ except Exception:  # pragma: no cover - sin base de datos de zonas horarias
 
 logger = logging.getLogger("mayordomo")
 
-DEFAULT_DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "mayordomo.db")
+# data/ vive en la raíz del proyecto (junto a backend/ y frontend/), no dentro de backend/
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_DB_PATH = os.path.join(PROJECT_ROOT, "data", "mayordomo.db")
 
 REQUEST = "request"
 RELAY = "relay"

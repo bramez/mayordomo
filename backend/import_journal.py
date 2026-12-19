@@ -3,7 +3,7 @@ journal de systemd antes de que existiera la base de datos.
 
 Uso:
     sudo journalctl -u mayordomo -o short-unix --no-pager \
-        | /opt/virtualenvs/mayordomo/bin/python3 import_journal.py
+        | /opt/virtualenvs/mayordomo/bin/python3 backend/import_journal.py
 
 Solo se importan eventos de tipo 'request' (estado pedido), con
 source='journal': el estado real de los relés no se registraba antes.

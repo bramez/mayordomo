@@ -2,7 +2,8 @@
 
 Control de calefacción y agua caliente sanitaria (ACS) en una Raspberry Pi.
 
-- Backend: `mayordomo_controller.py` (Flask, puerto 8080), lógica en `mayordomo_service.py`.
+- Backend: `backend/` (Python). Entrada en `backend/mayordomo_controller.py` (Flask, puerto 8080), lógica en
+  `backend/mayordomo_service.py`. Nginx expone la API bajo `/api`.
 - Frontend: `frontend/` (React + Vite), servido por nginx desde `frontend/dist`.
 - Servicio systemd: `mayordomo.service`, con la venv `/opt/virtualenvs/mayordomo`.
 
@@ -21,13 +22,13 @@ y la tabla de activaciones. Los datos salen de `GET /history?view=day|month|year
 Para importar los encendidos pedidos que quedaron en el journal antes de existir la base de datos (es idempotente):
 
 ```
-sudo journalctl -u mayordomo -o short-unix --no-pager | /opt/virtualenvs/mayordomo/bin/python3 import_journal.py
+sudo journalctl -u mayordomo -o short-unix --no-pager | /opt/virtualenvs/mayordomo/bin/python3 backend/import_journal.py
 ```
 
 ## Desarrollo
 
 ```
-/opt/virtualenvs/mayordomo/bin/pip install -r requirements-dev.txt
-/opt/virtualenvs/mayordomo/bin/python3 -m pytest tests -q
+/opt/virtualenvs/mayordomo/bin/pip install -r backend/requirements-dev.txt
+/opt/virtualenvs/mayordomo/bin/python3 -m pytest backend/tests -q
 cd frontend && npm run build
 ```
