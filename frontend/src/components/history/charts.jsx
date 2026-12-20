@@ -144,6 +144,201 @@ export function TemperatureChart({ buckets, height = 280 }) {
 }
 
 // ---------------------------------------------------------------------------
+// Temperatura del día: todas las lecturas, con zoom arrastrando el ratón
+// ---------------------------------------------------------------------------
+
+const MIN_ZOOM_SECONDS = 5 * 60   // no se puede ampliar a menos de 5 minutos
+const MIN_DRAG_PX = 6             // arrastres más cortos cuentan como clic
+const GAP_SECONDS = 5 * 60        // sin lecturas durante más de esto, la línea se corta
+const TIME_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 180, 360].map((m) => m * 60)
+
+// Marcas de hora redondas (cada 5 min, 15 min, 1 h...) en hora local.
+function timeTicks(t0, t1, plotWidth) {
+  const target = Math.max(2, Math.floor(plotWidth / 70))
+  const step = TIME_STEPS.find((s) => (t1 - t0) / s <= target) || TIME_STEPS[TIME_STEPS.length - 1]
+  // El desfase horario local permite alinear las marcas a la hora local
+  const offset = -new Date(t0 * 1000).getTimezoneOffset() * 60
+  const ticks = []
+  for (let t = Math.ceil((t0 + offset) / step) * step - offset; t <= t1; t += step) ticks.push(t)
+  return ticks
+}
+
+// Índice de la primera lectura con ts >= t (búsqueda binaria).
+function lowerBound(samples, t) {
+  let lo = 0
+  let hi = samples.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (samples[mid][0] < t) lo = mid + 1
+    else hi = mid
+  }
+  return lo
+}
+
+export function TemperatureDetailChart({ samples, start, end, height = 280 }) {
+  const [ref, width] = useWidth()
+  const [domain, setDomain] = useState(null) // null = día completo; si no, [t0, t1]
+  const [drag, setDrag] = useState(null)     // { from, to } en píxeles mientras se arrastra
+  const [hover, setHover] = useState(null)   // índice de la lectura bajo el cursor
+
+  const [t0, t1] = domain || [start, end]
+  const plotW = Math.max(width - MARGIN.left - MARGIN.right, 0)
+  const plotH = height - MARGIN.top - MARGIN.bottom
+  const plotLeft = MARGIN.left
+  const plotRight = MARGIN.left + plotW
+
+  // Lecturas visibles (más una a cada lado para que la línea llegue al borde)
+  const first = Math.max(lowerBound(samples, t0) - 1, 0)
+  const last = Math.min(lowerBound(samples, t1) + 1, samples.length)
+  const visible = samples.slice(first, last)
+  const inRange = visible.filter(([t]) => t >= t0 && t <= t1)
+
+  // Con zoom, el eje Y se ajusta a las lecturas visibles; sin zoom incluye los umbrales
+  const yValues = (inRange.length ? inRange : visible).map(([, v]) => v)
+  if (!domain || !yValues.length) yValues.push(...ACS_THRESHOLDS.map((t) => t.value))
+  const pad = domain ? 1 : 3
+  const step = domain ? 1 : 5
+  let yMin = Math.floor((Math.min(...yValues) - pad) / step) * step
+  let yMax = Math.ceil((Math.max(...yValues) + pad) / step) * step
+  if (yMax - yMin < 2) { yMin -= 1; yMax += 1 }
+
+  const x = (t) => plotLeft + ((t - t0) / (t1 - t0)) * plotW
+  const tAt = (px) => t0 + ((Math.min(Math.max(px, plotLeft), plotRight) - plotLeft) / Math.max(plotW, 1)) * (t1 - t0)
+  const y = (v) => MARGIN.top + plotH - ((v - yMin) / (yMax - yMin)) * plotH
+
+  // Tramos sin huecos largos
+  const segments = []
+  let current = []
+  visible.forEach((p, i) => {
+    if (i > 0 && p[0] - visible[i - 1][0] > GAP_SECONDS) { segments.push(current); current = [] }
+    current.push(p)
+  })
+  if (current.length) segments.push(current)
+
+  const localX = (event) => event.clientX - event.currentTarget.getBoundingClientRect().left
+
+  const onPointerDown = (event) => {
+    if (event.button !== 0) return
+    const px = localX(event)
+    if (px < plotLeft || px > plotRight) return
+    event.currentTarget.setPointerCapture(event.pointerId)
+    setDrag({ from: px, to: px })
+    setHover(null)
+  }
+
+  const onPointerMove = (event) => {
+    const px = localX(event)
+    if (drag) {
+      setDrag({ ...drag, to: Math.min(Math.max(px, plotLeft), plotRight) })
+      return
+    }
+    if (px < plotLeft || px > plotRight || !inRange.length) { setHover(null); return }
+    const t = tAt(px)
+    const i = lowerBound(samples, t)
+    const nearest = [i - 1, i].filter((j) => j >= 0 && j < samples.length)
+      .reduce((a, b) => (Math.abs(samples[b][0] - t) < Math.abs(samples[a][0] - t) ? b : a))
+    setHover(Math.abs(x(samples[nearest][0]) - px) < 24 ? nearest : null)
+  }
+
+  const onPointerUp = () => {
+    if (!drag) return
+    const a = tAt(Math.min(drag.from, drag.to))
+    const b = tAt(Math.max(drag.from, drag.to))
+    setDrag(null)
+    if (Math.abs(drag.to - drag.from) < MIN_DRAG_PX) return
+    const mid = (a + b) / 2
+    const span = Math.max(b - a, MIN_ZOOM_SECONDS)
+    setDomain([Math.max(start, mid - span / 2), Math.min(end, mid + span / 2)])
+  }
+
+  const ticks = timeTicks(t0, t1, plotW)
+  const showSeconds = t1 - t0 <= 30 * 60
+  const hovered = hover !== null ? samples[hover] : null
+
+  return (
+    <div className="viz-chart" ref={ref}>
+      <div className="viz-zoom-bar">
+        {domain ? (
+          <>
+            <span className="viz-tooltip-muted">{formatTime(t0)} – {formatTime(t1)}</span>
+            <button type="button" className="text-button" onClick={() => setDomain(null)}>Quitar zoom</button>
+          </>
+        ) : (
+          <span className="viz-tooltip-muted">Arrastra sobre la gráfica para ampliar · doble clic para volver al día completo</span>
+        )}
+      </div>
+      {width > 0 && (
+        <svg width={width} height={height} className="viz-zoomable"
+          onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
+          onPointerCancel={() => setDrag(null)} onPointerLeave={() => !drag && setHover(null)}
+          onDoubleClick={() => setDomain(null)}
+          role="img" aria-label={`Temperatura del agua caliente, ${samples.length} lecturas`}>
+          <defs>
+            <clipPath id="temp-detail-clip">
+              <rect x={plotLeft} y={MARGIN.top - 4} width={plotW} height={plotH + 8} />
+            </clipPath>
+          </defs>
+
+          {niceTicks(yMin, yMax).filter((t) => t >= yMin && t <= yMax).map((t) => (
+            <g key={t}>
+              <line className="viz-grid" x1={plotLeft} x2={plotRight} y1={y(t)} y2={y(t)} />
+              <text className="viz-axis-label" x={plotLeft - 8} y={y(t)} dy="0.32em" textAnchor="end">{t}°</text>
+            </g>
+          ))}
+
+          {ACS_THRESHOLDS.filter((t) => t.value >= yMin && t.value <= yMax).map((t) => (
+            <g key={t.value}>
+              <line className="viz-threshold" x1={plotLeft} x2={plotRight} y1={y(t.value)} y2={y(t.value)} />
+              <text className="viz-threshold-label" x={plotRight - 4} y={y(t.value) - 4} textAnchor="end">
+                {t.label} · {t.value}°
+              </text>
+            </g>
+          ))}
+
+          <g clipPath="url(#temp-detail-clip)">
+            {segments.map((seg) => (
+              seg.length > 1
+                ? <path key={seg[0][0]} className="viz-line viz-line--thin"
+                    d={`M${seg.map(([t, v]) => `${x(t).toFixed(1)},${y(v).toFixed(1)}`).join('L')}`} />
+                : <circle key={seg[0][0]} className="viz-dot" cx={x(seg[0][0])} cy={y(seg[0][1])} r="3" />
+            ))}
+          </g>
+
+          {ticks.map((t) => (
+            <text key={t} className="viz-axis-label" x={x(t)} y={height - 8} textAnchor="middle">{formatTime(t)}</text>
+          ))}
+          <line className="viz-baseline" x1={plotLeft} x2={plotRight} y1={MARGIN.top + plotH} y2={MARGIN.top + plotH} />
+
+          {drag && Math.abs(drag.to - drag.from) > 0 && (
+            <rect className="viz-brush" x={Math.min(drag.from, drag.to)} y={MARGIN.top}
+              width={Math.abs(drag.to - drag.from)} height={plotH} />
+          )}
+
+          {hovered && (
+            <g pointerEvents="none">
+              <line className="viz-crosshair" x1={x(hovered[0])} x2={x(hovered[0])} y1={MARGIN.top} y2={MARGIN.top + plotH} />
+              <circle className="viz-dot" cx={x(hovered[0])} cy={y(hovered[1])} r="5" />
+            </g>
+          )}
+        </svg>
+      )}
+      <Tooltip width={width} tip={hovered && {
+        x: x(hovered[0]),
+        y: MARGIN.top + 28,
+        content: (
+          <>
+            <div className="viz-tooltip-title">
+              {showSeconds ? new Date(hovered[0] * 1000).toLocaleTimeString('es-ES', { timeZone: 'Europe/Madrid' }) : formatTime(hovered[0])}
+            </div>
+            <div><strong>{formatTemp(hovered[1])}</strong></div>
+          </>
+        ),
+      }} />
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
 // Columnas apiladas: horas encendido por servicio en cada día / mes
 // ---------------------------------------------------------------------------
 

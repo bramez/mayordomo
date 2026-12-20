@@ -240,6 +240,32 @@ select:focus-visible,
   stroke-linecap: round;
 }
 
+.viz-line--thin {
+  stroke-width: 1.5;
+}
+
+.viz-zoomable {
+  cursor: crosshair;
+  touch-action: pan-y; /* en móvil, arrastrar en horizontal amplía y en vertical hace scroll */
+  user-select: none;
+}
+
+.viz-brush {
+  fill: var(--accent);
+  fill-opacity: 0.12;
+  stroke: var(--accent);
+  stroke-width: 1;
+}
+
+.viz-zoom-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  min-height: 28px;
+  font-size: 12px;
+}
+
 .viz-band {
   fill: var(--text-primary);
   fill-opacity: 0.08;

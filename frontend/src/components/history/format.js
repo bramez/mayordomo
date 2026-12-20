@@ -14,8 +14,9 @@ export const STACKED_DEVICES = HISTORY_DEVICES.filter((d) => d.name !== 'caldera
 export const DEVICE_BY_NAME = Object.fromEntries(HISTORY_DEVICES.map((d) => [d.name, d]))
 
 export const ACS_THRESHOLDS = [
-  { value: 38, label: 'Prioridad ACS' },
+  { value: 42, label: 'Prioridad ACS' },
   { value: 45, label: 'ACS enciende' },
+  { value: 52, label: 'ACS enciende con calefacción' },
   { value: 60, label: 'ACS apaga' },
 ]
 

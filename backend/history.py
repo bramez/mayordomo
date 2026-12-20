@@ -1,7 +1,7 @@
 """Historial persistente en SQLite: temperaturas y cambios de estado.
 
 Tablas:
-  - temperatures(ts, sensor, value): una muestra por minuto del sensor de ACS.
+  - temperatures(ts, sensor, value): una muestra cada 30 s del sensor de ACS.
   - events(ts, device, kind, state, source): cada cambio de estado.
       kind = 'request' -> lo que pide el usuario (soft_status)
       kind = 'relay'   -> lo que hace realmente el relé (calculated_status)
@@ -110,6 +110,17 @@ class HistoryStore:
             ).fetchall()
         return {(r["device"], r["kind"]): bool(r["state"]) for r in rows}
 
+    def last_requests(self):
+        """Última petición (soft_status) de cada dispositivo: {device: (estado, ts)}."""
+        with self._lock:
+            rows = self._conn.execute(
+                """SELECT e.device, e.state, e.ts FROM events e
+                   JOIN (SELECT device, MAX(id) AS id FROM events WHERE kind = ? GROUP BY device) last
+                   ON e.id = last.id""",
+                (REQUEST,),
+            ).fetchall()
+        return {r["device"]: (bool(r["state"]), r["ts"]) for r in rows}
+
     # ------------------------------------------------------------------
     # Lectura
     # ------------------------------------------------------------------
@@ -134,6 +145,9 @@ class HistoryStore:
             relay = {d: self._intervals(d, RELAY, start, end, now) for d in devices}
             request = {d: self._intervals(d, REQUEST, start, end, now) for d in devices}
             events, events_total = self._events(start, end)
+            # En la vista de día se envían también las lecturas una a una
+            # (unas 2880) para la gráfica detallada con zoom.
+            samples = self._temperature_samples(sensor, start, end) if view == "day" else None
 
         on_time = [
             {
@@ -169,6 +183,7 @@ class HistoryStore:
                 "avg": (sum(b["avg"] * b["count"] for b in values) / sum(b["count"] for b in values))
                 if values else None,
             },
+            "temperature_samples": samples,
             "on_time": on_time,
             "relay_periods": relay,
             "request_periods": request,
@@ -194,6 +209,13 @@ class HistoryStore:
             "max": mx,
             "count": count,
         }
+
+    def _temperature_samples(self, sensor, start, end):
+        rows = self._conn.execute(
+            "SELECT ts, value FROM temperatures WHERE sensor = ? AND ts >= ? AND ts < ? ORDER BY ts",
+            (sensor, start, end),
+        ).fetchall()
+        return [[ts, value] for ts, value in rows]
 
     def _intervals(self, device, kind, start, end, now):
         """Intervalos [inicio, fin) en los que el estado estuvo a ON,

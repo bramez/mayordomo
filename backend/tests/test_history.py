@@ -29,10 +29,17 @@ def test_day_view_has_24_hourly_buckets_with_temperature_stats(store):
     assert data["temperature"][11]["count"] == 1
     assert data["temperature"][9]["avg"] is None
     assert data["temperature_stats"] == {"min": 40.0, "max": 55.0, "avg": pytest.approx(48.33, abs=0.01)}
+    assert data["temperature_samples"] == [
+        [ts(2026, 12, 19, 10, 5), 40.0],
+        [ts(2026, 12, 19, 10, 40), 50.0],
+        [ts(2026, 12, 19, 11, 0), 55.0],
+    ]
 
 
 def test_month_and_year_views_bucket_by_day_and_month(store):
-    assert len(store.summary("month", date(2026, 2, 10), [], ACS)["temperature"]) == 28
+    month = store.summary("month", date(2026, 2, 10), [], ACS)
+    assert len(month["temperature"]) == 28
+    assert month["temperature_samples"] is None
     year = store.summary("year", date(2026, 6, 1), [], ACS)["temperature"]
     assert [b["label"] for b in year][:3] == ["ene", "feb", "mar"] and len(year) == 12
 
@@ -73,7 +80,7 @@ def test_invalid_view_raises(store):
 
 def test_dispatch_records_request_and_relay_changes_once(tmp_path):
     service = MayordomoService(history=HistoryStore(str(tmp_path / "s.db")))
-    service.devices[ACS].temperature = 50.0
+    service.devices[ACS].temperature = 55.0  # >52: la bomba de ACS no acompaña
 
     service.devices[JORDI].on()      # dispatch: petición + relé de Jordi y caldera
     service.dispatch()               # sin cambios: no debe duplicar eventos

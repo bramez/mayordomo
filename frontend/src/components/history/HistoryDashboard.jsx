@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { getHistory } from '../../api/mayordomo'
-import { StackedColumns, TemperatureChart, Timeline } from './charts'
+import { StackedColumns, TemperatureChart, TemperatureDetailChart, Timeline } from './charts'
 import {
   DEVICE_BY_NAME, HISTORY_DEVICES, SOURCE_LABELS, STACKED_DEVICES,
   formatDateTime, formatDurationCompact, formatTemp, isCurrentPeriod, periodTitle, shiftAnchor, todayISO,
@@ -84,12 +84,18 @@ export default function HistoryDashboard() {
             <header className="card-header">
               <div>
                 <h2>Temperatura del agua caliente</h2>
-                <p className="card-subtitle">Media por {viewInfo.bucket} · la banda clara va de la mínima a la máxima</p>
+                <p className="card-subtitle">
+                  {view === 'day'
+                    ? 'Todas las lecturas del día (una cada 30 segundos)'
+                    : `Media por ${viewInfo.bucket} · la banda clara va de la mínima a la máxima`}
+                </p>
               </div>
             </header>
-            {shown.temperature.some((b) => b.count > 0)
-              ? <TemperatureChart buckets={shown.temperature} />
-              : <Empty text="Sin lecturas de temperatura en este periodo. Se guarda una lectura por minuto desde que se instaló el historial." />}
+            {!shown.temperature.some((b) => b.count > 0)
+              ? <Empty text="Sin lecturas de temperatura en este periodo. Se guarda una lectura cada 30 segundos desde que se instaló el historial." />
+              : view === 'day' && shown.temperature_samples
+                ? <TemperatureDetailChart key={shown.anchor} samples={shown.temperature_samples} start={shown.start} end={shown.end} />
+                : <TemperatureChart buckets={shown.temperature} />}
           </section>
 
           <section className="history-card">
